@@ -4101,6 +4101,52 @@
   }, true);
 })();
 </script>
+  <script>
+(function () {
+  window.addEventListener("load", function () {
+    const btn = document.createElement("button");
+    btn.textContent = "Test Save Video";
+    btn.style.cssText = "position:fixed;bottom:12px;right:12px;z-index:99999;background:#16a34a;color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:600;";
+    btn.onclick = async function () {
+      try {
+        const c = document.querySelector("canvas");
+        if (!c || !c.captureStream) {
+          alert("Canvas captureStream nahi mila.");
+          return;
+        }
+        const stream = c.captureStream(20);
+        const rec = new MediaRecorder(stream);
+        const chunks = [];
+        rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+        rec.onstop = async () => {
+          const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
+          const name = "test-sketch-" + Date.now() + ".webm";
+          const file = new File([blob], name, { type: blob.type });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: name });
+          } else {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+            alert("Download trigger bhej diya gaya hai.");
+          }
+        };
+        rec.start();
+        setTimeout(() => rec.stop(), 1500);
+      } catch (err) {
+        alert("Test Save Error: " + err.message);
+      }
+    };
+    document.body.appendChild(btn);
+  });
+})();
+</script>
+
 
 </body>
 </html>
