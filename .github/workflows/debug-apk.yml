@@ -27,7 +27,7 @@ jobs:
       - name: Install dependencies and sync Capacitor
         run: |
           npm install
-          npx cap add android
+          npx cap sync android
 
       - name: Build Debug APK
         run: |
@@ -40,3 +40,4 @@ jobs:
         with:
           name: hand-draw-sketch-studio-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          
