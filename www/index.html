@@ -3966,61 +3966,46 @@
             isExporting = false;
             btnCancelRec.classList.remove("visible");
 
-        if (!exportCancelled && chunks.length > 0) {
-          var outMime = recorder.mimeType || "video/webm";
-          var ext = outMime.indexOf("mp4") !== -1 ? "mp4" : "webm";
-          var blob = new Blob(chunks, { type: outMime });
-          var fileName = "HandDrawSketch_" + aspectRatio.replace(":", "x") + "_FullHD." + ext;
+            if (!exportCancelled && chunks.length > 0) {
+              var outMime = recorder.mimeType || "video/webm";
+              var ext = outMime.indexOf("mp4") !== -1 ? "mp4" : "webm";
+              var blob = new Blob(chunks, { type: outMime });
 
-          if (lastExportBlobUrl) {
-            try {
-              URL.revokeObjectURL(lastExportBlobUrl);
-            } catch (e) {}
-          }
+              if (lastExportBlobUrl) {
+                try {
+                  URL.revokeObjectURL(lastExportBlobUrl);
+                } catch (e) {}
+              }
+              lastExportBlobUrl = URL.createObjectURL(blob);
+              var fileName = "HandDrawSketch_" + aspectRatio.replace(":", "x") + "_FullHD." + ext;
 
-          lastExportBlobUrl = URL.createObjectURL(blob);
+              exportCard.classList.remove("recording");
+              exportCard.classList.add("visible", "ready");
+              exportStatusPill.textContent = "✅ Video Ready (100% Complete)";
+              btnSaveVideo.href = lastExportBlobUrl;
+              btnSaveVideo.download = fileName;
+              btnSaveVideo.classList.add("visible");
+              btnPreviewToggle.classList.add("visible");
+              exportPreviewVideo.src = lastExportBlobUrl;
 
-          exportCard.classList.remove("recording");
-          exportCard.classList.add("visible", "ready");
-          exportStatusPill.textContent = "✅ Video Ready (100% Complete)";
-          btnSaveVideo.href = lastExportBlobUrl;
-          btnSaveVideo.download = fileName;
-          btnSaveVideo.classList.add("visible");
-          btnPreviewToggle.classList.add("visible");
-          exportPreviewVideo.src = lastExportBlobUrl;
+              try {
+                var link = document.createElement("a");
+                link.style.display = "none";
+                link.href = lastExportBlobUrl;
+                link.download = fileName;
+                document.body.appendChild(link);
+                link.click();
+                setTimeout(function () {
+                  if (link.parentNode) link.parentNode.removeChild(link);
+                }, 1200);
+              } catch (e) {}
 
-          (function () {
-            var cap = window.Capacitor;
-            var fs = cap && cap.Plugins && cap.Plugins.Filesystem;
-            if (!fs || !fs.writeFile) {
               showToast("✅ Full HD Video Ready!");
-              return;
+            } else {
+              exportCard.classList.remove("visible", "recording", "ready");
+              showToast("Video recording stopped");
             }
-            var reader = new FileReader();
-            reader.onloadend = function () {
-              var resStr = String(reader.result || "");
-              var commaIdx = resStr.indexOf(",");
-              var base64Data = commaIdx >= 0 ? resStr.slice(commaIdx + 1) : resStr;
-              fs.writeFile({
-                path: "SketchStudio/" + fileName,
-                data: base64Data,
-                directory: "DOCUMENTS",
-                recursive: true
-              }).then(function (writeRes) {
-                alert("Video save ho gayi:\n" + (writeRes && writeRes.uri ? writeRes.uri : "Documents/SketchStudio/" + fileName));
-              }).catch(function (err) {
-                alert("Save error: " + (err && err.message ? err.message : err));
-              });
-            };
-            reader.readAsDataURL(blob);
-          })();
-
-          showToast("✅ Full HD Video Ready!");
-        } else {
-          exportCard.classList.remove("visible", "recording", "ready");
-          showToast("Video recording stopped");
-    }
-          
+          }
         }
 
         btnExportOne.addEventListener("click", function () {
@@ -4058,170 +4043,5 @@
       }
     })();
   </script>
-  <script>
-(function () {
-  if (window.__sketchFinalSaverInstalled) return;
-  window.__sketchFinalSaverInstalled = true;
-
-  const seenBlobs = new WeakSet();
-
-  function blobToBase64(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const res = String(reader.result || "");
-        const comma = res.indexOf(",");
-        resolve(comma >= 0 ? res.slice(comma + 1) : res);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  async function saveVideoToDevice(blob, mimeHint) {
-    try {
-      if (!blob || seenBlobs.has(blob)) return;
-      seenBlobs.add(blob);
-
-      const mime = (blob.type || mimeHint || "video/webm").toLowerCase();
-      const ext = mime.includes("mp4") ? "mp4" : "webm";
-      const fileName = "SketchStudio/sketch-" + Date.now() + "." + ext;
-
-      const cap = window.Capacitor;
-      const fs = cap && cap.Plugins && cap.Plugins.Filesystem;
-
-      if (!fs || !fs.writeFile) {
-        alert("Filesystem plugin nahi mila. cap sync android check karein.");
-        return;
-      }
-
-      const base64Data = await blobToBase64(blob);
-      const result = await fs.writeFile({
-        path: fileName,
-        data: base64Data,
-        directory: "DOCUMENTS",
-        recursive: true
-      });
-
-      alert("Video save ho gayi:\n" + (result && result.uri ? result.uri : "Documents/" + fileName));
-    } catch (err) {
-      alert("Final Save Error: " + (err && err.message ? err.message : err));
-    }
-  }
-
-  const OrigBlob = window.Blob;
-  window.Blob = function (parts, opts) {
-    const b = new OrigBlob(parts, opts);
-    if (opts && opts.type && String(opts.type).toLowerCase().includes("video")) {
-      setTimeout(() => saveVideoToDevice(b, opts.type), 150);
-    }
-    return b;
-  };
-  window.Blob.prototype = OrigBlob.prototype;
-
-  if (window.MediaRecorder) {
-    const OrigMR = window.MediaRecorder;
-    window.MediaRecorder = function (stream, options) {
-      const rec = new OrigMR(stream, options);
-      const chunks = [];
-      rec.addEventListener("dataavailable", (e) => {
-        if (e.data && e.data.size > 0) chunks.push(e.data);
-      });
-      rec.addEventListener("stop", () => {
-        setTimeout(() => {
-          if (chunks.length > 0) {
-            const mime = rec.mimeType || (options && options.mimeType) || "video/webm";
-            const blob = new OrigBlob(chunks, { type: mime });
-            saveVideoToDevice(blob, mime);
-          }
-        }, 200);
-      });
-      return rec;
-    };
-    window.MediaRecorder.isTypeSupported = OrigMR.isTypeSupported
-      ? OrigMR.isTypeSupported.bind(OrigMR)
-      : () => true;
-  }
-})();
-  </script>
-  <script>
-(function () {
-  if (window.__sketchDirectExportHook) return;
-  window.__sketchDirectExportHook = true;
-
-  function blobToBase64(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const res = String(reader.result || "");
-        const comma = res.indexOf(",");
-        resolve(comma >= 0 ? res.slice(comma + 1) : res);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  async function writeBlobDirect(blob, label) {
-    try {
-      const cap = window.Capacitor;
-      const fs = cap && cap.Plugins && cap.Plugins.Filesystem;
-      if (!fs || !fs.writeFile) {
-        alert("Filesystem plugin available nahi hai.");
-        return;
-      }
-      const ext = (blob.type || "").includes("mp4") ? "mp4" : "webm";
-      const fileName = "SketchStudio/" + (label || "sketch") + "-" + Date.now() + "." + ext;
-      const base64Data = await blobToBase64(blob);
-      const res = await fs.writeFile({
-        path: fileName,
-        data: base64Data,
-        directory: "DOCUMENTS",
-        recursive: true
-      });
-      alert("Video save ho gayi:\n" + (res && res.uri ? res.uri : "Documents/" + fileName));
-    } catch (e) {
-      alert("Direct Save Error: " + (e && e.message ? e.message : e));
-    }
-  }
-
-  let activeRec = null;
-  let activeChunks = [];
-
-  if (window.MediaRecorder) {
-    const OrigMR = window.MediaRecorder;
-    window.MediaRecorder = function (stream, opts) {
-      const rec = new OrigMR(stream, opts);
-      activeRec = rec;
-      activeChunks = [];
-      rec.addEventListener("dataavailable", (ev) => {
-        if (ev.data && ev.data.size > 0) activeChunks.push(ev.data);
-      });
-      rec.addEventListener("stop", () => {
-        setTimeout(() => {
-          if (activeChunks.length > 0) {
-            const mime = rec.mimeType || (opts && opts.mimeType) || "video/webm";
-            writeBlobDirect(new OrigMR.prototype.constructor ? new Blob(activeChunks, { type: mime }) : new Blob(activeChunks, { type: mime }), "recording");
-          }
-        }, 250);
-      });
-      return rec;
-    };
-    window.MediaRecorder.isTypeSupported = OrigMR.isTypeSupported
-      ? OrigMR.isTypeSupported.bind(OrigMR)
-      : () => true;
-  }
-
-  document.addEventListener("click", function (ev) {
-    const btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
-    if (!btn) return;
-    const txt = (btn.innerText || "").trim();
-    if (txt.includes("This Slide") || txt.includes("All Slides")) {
-      activeChunks = [];
-    }
-  }, true);
-})();
-  </script>
-  
 </body>
 </html>
