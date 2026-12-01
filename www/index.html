@@ -4084,6 +4084,23 @@
     : function () { return true; };
 })();
 </script>
+  
+<script>
+(function () {
+  document.addEventListener("click", function (e) {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const txt = (btn.innerText || "").trim();
+    if (txt.includes("Full HD") || txt.includes("Export") || txt.includes("Record")) {
+      const box = document.createElement("div");
+      box.style.cssText = "position:fixed;bottom:8px;left:8px;right:8px;background:#1e293b;color:#f8fafc;padding:10px;border-radius:8px;font-size:12px;z-index:99999;";
+      box.textContent = "Button: " + txt + " | MediaRecorder: " + typeof window.MediaRecorder;
+      document.body.appendChild(box);
+      setTimeout(() => box.remove(), 5000);
+    }
+  }, true);
+})();
+</script>
 
 </body>
 </html>
