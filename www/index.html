@@ -3966,46 +3966,61 @@
             isExporting = false;
             btnCancelRec.classList.remove("visible");
 
-            if (!exportCancelled && chunks.length > 0) {
-              var outMime = recorder.mimeType || "video/webm";
-              var ext = outMime.indexOf("mp4") !== -1 ? "mp4" : "webm";
-              var blob = new Blob(chunks, { type: outMime });
+        if (!exportCancelled && chunks.length > 0) {
+          var outMime = recorder.mimeType || "video/webm";
+          var ext = outMime.indexOf("mp4") !== -1 ? "mp4" : "webm";
+          var blob = new Blob(chunks, { type: outMime });
+          var fileName = "HandDrawSketch_" + aspectRatio.replace(":", "x") + "_FullHD." + ext;
 
-              if (lastExportBlobUrl) {
-                try {
-                  URL.revokeObjectURL(lastExportBlobUrl);
-                } catch (e) {}
-              }
-              lastExportBlobUrl = URL.createObjectURL(blob);
-              var fileName = "HandDrawSketch_" + aspectRatio.replace(":", "x") + "_FullHD." + ext;
-
-              exportCard.classList.remove("recording");
-              exportCard.classList.add("visible", "ready");
-              exportStatusPill.textContent = "✅ Video Ready (100% Complete)";
-              btnSaveVideo.href = lastExportBlobUrl;
-              btnSaveVideo.download = fileName;
-              btnSaveVideo.classList.add("visible");
-              btnPreviewToggle.classList.add("visible");
-              exportPreviewVideo.src = lastExportBlobUrl;
-
-              try {
-                var link = document.createElement("a");
-                link.style.display = "none";
-                link.href = lastExportBlobUrl;
-                link.download = fileName;
-                document.body.appendChild(link);
-                link.click();
-                setTimeout(function () {
-                  if (link.parentNode) link.parentNode.removeChild(link);
-                }, 1200);
-              } catch (e) {}
-
-              showToast("✅ Full HD Video Ready!");
-            } else {
-              exportCard.classList.remove("visible", "recording", "ready");
-              showToast("Video recording stopped");
-            }
+          if (lastExportBlobUrl) {
+            try {
+              URL.revokeObjectURL(lastExportBlobUrl);
+            } catch (e) {}
           }
+
+          lastExportBlobUrl = URL.createObjectURL(blob);
+
+          exportCard.classList.remove("recording");
+          exportCard.classList.add("visible", "ready");
+          exportStatusPill.textContent = "✅ Video Ready (100% Complete)";
+          btnSaveVideo.href = lastExportBlobUrl;
+          btnSaveVideo.download = fileName;
+          btnSaveVideo.classList.add("visible");
+          btnPreviewToggle.classList.add("visible");
+          exportPreviewVideo.src = lastExportBlobUrl;
+
+          (function () {
+            var cap = window.Capacitor;
+            var fs = cap && cap.Plugins && cap.Plugins.Filesystem;
+            if (!fs || !fs.writeFile) {
+              showToast("✅ Full HD Video Ready!");
+              return;
+            }
+            var reader = new FileReader();
+            reader.onloadend = function () {
+              var resStr = String(reader.result || "");
+              var commaIdx = resStr.indexOf(",");
+              var base64Data = commaIdx >= 0 ? resStr.slice(commaIdx + 1) : resStr;
+              fs.writeFile({
+                path: "SketchStudio/" + fileName,
+                data: base64Data,
+                directory: "DOCUMENTS",
+                recursive: true
+              }).then(function (writeRes) {
+                alert("Video save ho gayi:\n" + (writeRes && writeRes.uri ? writeRes.uri : "Documents/SketchStudio/" + fileName));
+              }).catch(function (err) {
+                alert("Save error: " + (err && err.message ? err.message : err));
+              });
+            };
+            reader.readAsDataURL(blob);
+          })();
+
+          showToast("✅ Full HD Video Ready!");
+        } else {
+          exportCard.classList.remove("visible", "recording", "ready");
+          showToast("Video recording stopped");
+    }
+          
         }
 
         btnExportOne.addEventListener("click", function () {
