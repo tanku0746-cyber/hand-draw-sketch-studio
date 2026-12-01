@@ -4045,108 +4045,90 @@
   </script>
   <script>
 (function () {
-  const OrigMediaRecorder = window.MediaRecorder;
-  if (!OrigMediaRecorder) return;
+  if (window.__sketchFinalSaverInstalled) return;
+  window.__sketchFinalSaverInstalled = true;
 
-  window.MediaRecorder = function (stream, options) {
-    const rec = new OrigMediaRecorder(stream, options);
-    const chunks = [];
+  const seenBlobs = new WeakSet();
 
-    rec.addEventListener("dataavailable", function (e) {
-      if (e.data && e.data.size > 0) chunks.push(e.data);
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || "");
+        const comma = res.indexOf(",");
+        resolve(comma >= 0 ? res.slice(comma + 1) : res);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
     });
+  }
 
-    rec.addEventListener("stop", function () {
-      try {
-        if (!chunks.length) return;
-        const mime = rec.mimeType || (options && options.mimeType) || "video/webm";
-        const blob = new Blob(chunks, { type: mime });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "sketch-studio-" + Date.now() + ".webm";
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () {
-          document.body.removeChild(a);
-          URL.revokeObjectURL(url);
-        }, 2000);
-      } catch (err) {
-        alert("Save error: " + err.message);
+  async function saveVideoToDevice(blob, mimeHint) {
+    try {
+      if (!blob || seenBlobs.has(blob)) return;
+      seenBlobs.add(blob);
+
+      const mime = (blob.type || mimeHint || "video/webm").toLowerCase();
+      const ext = mime.includes("mp4") ? "mp4" : "webm";
+      const fileName = "SketchStudio/sketch-" + Date.now() + "." + ext;
+
+      const cap = window.Capacitor;
+      const fs = cap && cap.Plugins && cap.Plugins.Filesystem;
+
+      if (!fs || !fs.writeFile) {
+        alert("Filesystem plugin nahi mila. cap sync android check karein.");
+        return;
       }
-    });
 
-    return rec;
-  };
+      const base64Data = await blobToBase64(blob);
+      const result = await fs.writeFile({
+        path: fileName,
+        data: base64Data,
+        directory: "DOCUMENTS",
+        recursive: true
+      });
 
-  window.MediaRecorder.isTypeSupported = OrigMediaRecorder.isTypeSupported
-    ? OrigMediaRecorder.isTypeSupported.bind(OrigMediaRecorder)
-    : function () { return true; };
-})();
-</script>
-  
-<script>
-(function () {
-  document.addEventListener("click", function (e) {
-    const btn = e.target.closest("button");
-    if (!btn) return;
-    const txt = (btn.innerText || "").trim();
-    if (txt.includes("Full HD") || txt.includes("Export") || txt.includes("Record")) {
-      const box = document.createElement("div");
-      box.style.cssText = "position:fixed;bottom:8px;left:8px;right:8px;background:#1e293b;color:#f8fafc;padding:10px;border-radius:8px;font-size:12px;z-index:99999;";
-      box.textContent = "Button: " + txt + " | MediaRecorder: " + typeof window.MediaRecorder;
-      document.body.appendChild(box);
-      setTimeout(() => box.remove(), 5000);
+      alert("Video save ho gayi:\n" + (result && result.uri ? result.uri : "Documents/" + fileName));
+    } catch (err) {
+      alert("Final Save Error: " + (err && err.message ? err.message : err));
     }
-  }, true);
-})();
-</script>
-  <script>
-(function () {
-  window.addEventListener("load", function () {
-    const btn = document.createElement("button");
-    btn.textContent = "Test Save Video";
-    btn.style.cssText = "position:fixed;bottom:12px;right:12px;z-index:99999;background:#16a34a;color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:600;";
-    btn.onclick = async function () {
-      try {
-        const c = document.querySelector("canvas");
-        if (!c || !c.captureStream) {
-          alert("Canvas captureStream nahi mila.");
-          return;
-        }
-        const stream = c.captureStream(20);
-        const rec = new MediaRecorder(stream);
-        const chunks = [];
-        rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-        rec.onstop = async () => {
-          const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
-          const name = "test-sketch-" + Date.now() + ".webm";
-          const file = new File([blob], name, { type: blob.type });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({ files: [file], title: name });
-          } else {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = name;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 2000);
-            alert("Download trigger bhej diya gaya hai.");
+  }
+
+  const OrigBlob = window.Blob;
+  window.Blob = function (parts, opts) {
+    const b = new OrigBlob(parts, opts);
+    if (opts && opts.type && String(opts.type).toLowerCase().includes("video")) {
+      setTimeout(() => saveVideoToDevice(b, opts.type), 150);
+    }
+    return b;
+  };
+  window.Blob.prototype = OrigBlob.prototype;
+
+  if (window.MediaRecorder) {
+    const OrigMR = window.MediaRecorder;
+    window.MediaRecorder = function (stream, options) {
+      const rec = new OrigMR(stream, options);
+      const chunks = [];
+      rec.addEventListener("dataavailable", (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      });
+      rec.addEventListener("stop", () => {
+        setTimeout(() => {
+          if (chunks.length > 0) {
+            const mime = rec.mimeType || (options && options.mimeType) || "video/webm";
+            const blob = new OrigBlob(chunks, { type: mime });
+            saveVideoToDevice(blob, mime);
           }
-        };
-        rec.start();
-        setTimeout(() => rec.stop(), 1500);
-      } catch (err) {
-        alert("Test Save Error: " + err.message);
-      }
+        }, 200);
+      });
+      return rec;
     };
-    document.body.appendChild(btn);
-  });
+    window.MediaRecorder.isTypeSupported = OrigMR.isTypeSupported
+      ? OrigMR.isTypeSupported.bind(OrigMR)
+      : () => true;
+  }
 })();
-</script>
-
-
+  </script>
+  
 </body>
 </html>
