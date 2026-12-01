@@ -4129,6 +4129,84 @@
   }
 })();
   </script>
+  <script>
+(function () {
+  if (window.__sketchDirectExportHook) return;
+  window.__sketchDirectExportHook = true;
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || "");
+        const comma = res.indexOf(",");
+        resolve(comma >= 0 ? res.slice(comma + 1) : res);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function writeBlobDirect(blob, label) {
+    try {
+      const cap = window.Capacitor;
+      const fs = cap && cap.Plugins && cap.Plugins.Filesystem;
+      if (!fs || !fs.writeFile) {
+        alert("Filesystem plugin available nahi hai.");
+        return;
+      }
+      const ext = (blob.type || "").includes("mp4") ? "mp4" : "webm";
+      const fileName = "SketchStudio/" + (label || "sketch") + "-" + Date.now() + "." + ext;
+      const base64Data = await blobToBase64(blob);
+      const res = await fs.writeFile({
+        path: fileName,
+        data: base64Data,
+        directory: "DOCUMENTS",
+        recursive: true
+      });
+      alert("Video save ho gayi:\n" + (res && res.uri ? res.uri : "Documents/" + fileName));
+    } catch (e) {
+      alert("Direct Save Error: " + (e && e.message ? e.message : e));
+    }
+  }
+
+  let activeRec = null;
+  let activeChunks = [];
+
+  if (window.MediaRecorder) {
+    const OrigMR = window.MediaRecorder;
+    window.MediaRecorder = function (stream, opts) {
+      const rec = new OrigMR(stream, opts);
+      activeRec = rec;
+      activeChunks = [];
+      rec.addEventListener("dataavailable", (ev) => {
+        if (ev.data && ev.data.size > 0) activeChunks.push(ev.data);
+      });
+      rec.addEventListener("stop", () => {
+        setTimeout(() => {
+          if (activeChunks.length > 0) {
+            const mime = rec.mimeType || (opts && opts.mimeType) || "video/webm";
+            writeBlobDirect(new OrigMR.prototype.constructor ? new Blob(activeChunks, { type: mime }) : new Blob(activeChunks, { type: mime }), "recording");
+          }
+        }, 250);
+      });
+      return rec;
+    };
+    window.MediaRecorder.isTypeSupported = OrigMR.isTypeSupported
+      ? OrigMR.isTypeSupported.bind(OrigMR)
+      : () => true;
+  }
+
+  document.addEventListener("click", function (ev) {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+    if (!btn) return;
+    const txt = (btn.innerText || "").trim();
+    if (txt.includes("This Slide") || txt.includes("All Slides")) {
+      activeChunks = [];
+    }
+  }, true);
+})();
+  </script>
   
 </body>
 </html>
