@@ -4043,5 +4043,47 @@
       }
     })();
   </script>
+  <script>
+(function () {
+  const OrigMediaRecorder = window.MediaRecorder;
+  if (!OrigMediaRecorder) return;
+
+  window.MediaRecorder = function (stream, options) {
+    const rec = new OrigMediaRecorder(stream, options);
+    const chunks = [];
+
+    rec.addEventListener("dataavailable", function (e) {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    });
+
+    rec.addEventListener("stop", function () {
+      try {
+        if (!chunks.length) return;
+        const mime = rec.mimeType || (options && options.mimeType) || "video/webm";
+        const blob = new Blob(chunks, { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "sketch-studio-" + Date.now() + ".webm";
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () {
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        }, 2000);
+      } catch (err) {
+        alert("Save error: " + err.message);
+      }
+    });
+
+    return rec;
+  };
+
+  window.MediaRecorder.isTypeSupported = OrigMediaRecorder.isTypeSupported
+    ? OrigMediaRecorder.isTypeSupported.bind(OrigMediaRecorder)
+    : function () { return true; };
+})();
+</script>
+
 </body>
 </html>
