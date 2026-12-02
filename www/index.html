@@ -3966,7 +3966,66 @@
             isExporting = false;
             btnCancelRec.classList.remove("visible");
 
-                    if (!exportCancelled && chunks.length > 0) {
+        function createSafeRecorder(stream) {
+          var mimes = [
+            "video/webm;codecs=vp8",
+            "video/webm",
+            "video/mp4",
+            ""
+          ];
+          for (var i = 0; i < mimes.length; i++) {
+            var mime = mimes[i];
+            try {
+              if (!mime || (typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(mime))) {
+                var opts = { videoBitsPerSecond: 4000000 };
+                if (mime) opts.mimeType = mime;
+                return new MediaRecorder(stream, opts);
+              }
+            } catch (e) {}
+          }
+          try {
+            return new MediaRecorder(stream);
+          } catch (e2) {
+            return null;
+          }
+        }
+
+        // --- Recording Start ---
+        var finalStream = new MediaStream(combinedTracks);
+        var recorder = createSafeRecorder(finalStream);
+        if (!recorder) {
+          isExporting = false;
+          exportCard.classList.remove("visible", "recording", "ready");
+          btnCancelRec.classList.remove("visible");
+          showToast("Could not start video recorder");
+          return;
+        }
+
+        var chunks = [];
+        recorder.ondataavailable = function (ev) {
+          if (ev.data && ev.data.size > 0) {
+            chunks.push(ev.data);
+          }
+        };
+
+        var stoppedPromise = new Promise(function (resolve) {
+          recorder.onstop = function () {
+            resolve();
+          };
+        });
+
+        try {
+          recorder.start(250);
+        } catch (startErr) {
+          isExporting = false;
+          exportCard.classList.remove("visible", "recording", "ready");
+          btnCancelRec.classList.remove("visible");
+          showToast("Recorder start error: " + (startErr && startErr.message ? startErr.message : String(startErr)));
+          return;
+        }
+
+        // --- Recording Finish & Save ---
+        if (!exportCancelled && chunks.length > 0) {
           var outMime = recorder.mimeType || "video/webm";
           var ext = outMime.indexOf("mp4") !== -1 ? "mp4" : "webm";
           var blob = new Blob(chunks, { type: outMime });
@@ -3979,7 +4038,6 @@
           }
 
           lastExportBlobUrl = URL.createObjectURL(blob);
-
           exportCard.classList.remove("recording");
           exportCard.classList.add("visible", "ready");
           exportStatusPill.textContent = "✅ Video Ready (100% Complete)";
@@ -4002,8 +4060,12 @@
           } catch (e) {}
 
           var cap = window.Capacitor;
-          var fs = cap && cap.Plugins && cap.Plugins.Filesystem;
-          if (fs && typeof fs.writeFile === "function") {
+          var fs = (cap && cap.Plugins && cap.Plugins.Filesystem) || (cap && cap.Filesystem);
+          var fsDir = (cap && cap.Filesystem && cap.Filesystem.Directory && cap.Filesystem.Directory.Documents) || "DOCUMENTS";
+
+          if (!fs || typeof fs.writeFile !== "function") {
+            showToast("Filesystem plugin not ready");
+          } else {
             var reader = new FileReader();
             reader.onloadend = function () {
               var resStr = String(reader.result || "");
@@ -4012,12 +4074,12 @@
               fs.writeFile({
                 path: "SketchStudio/" + fileName,
                 data: base64Data,
-                directory: "DOCUMENTS",
+                directory: fsDir,
                 recursive: true
-              }).then(function (writeRes) {
+              }).then(function () {
                 showToast("Saved: Documents/SketchStudio/" + fileName);
               }).catch(function (err) {
-                showToast("Save failed: " + (err && err.message ? err.message : err));
+                showToast("Save failed: " + (err && err.message ? err.message : String(err)));
               });
             };
             reader.readAsDataURL(blob);
@@ -4026,46 +4088,6 @@
           showToast("✅ Full HD Video Ready!");
         } else {
           exportCard.classList.remove("visible", "recording", "ready");
-          showToast("Video recording stopped");
-        }
-
-          }
-        }
-
-        btnExportOne.addEventListener("click", function () {
-          exportLiveVisibleSlides([activeIdx]);
-        });
-
-        btnExportAll.addEventListener("click", function () {
-          var all = [];
-          for (var i = 0; i < slides.length; i++) all.push(i);
-          exportLiveVisibleSlides(all);
-        });
-
-        /* =====================================================================
-           11. SYNCHRONOUS STARTUP INITIALIZATION (<50MS FRAME-0 RENDER)
-           ===================================================================== */
-        window.addEventListener("resize", function () {
-          resizeCanvasFrame();
-          updatePlayheadVisual();
-        });
-
-        var initCanvas = document.createElement("canvas");
-        initCanvas.width = 1280;
-        initCanvas.height = 720;
-        drawDefaultWhiteboard(initCanvas.getContext("2d"), 1280, 720);
-        var initThumb = initCanvas.toDataURL("image/png");
-
-        slides.push(createSlideObj(initCanvas, initThumb, true));
-        resizeCanvasFrame();
-        compileSlideBuffer(slides[0]);
-        renderStageAt(1.0);
-        refreshUI();
-      } catch (err) {
-        console.error(err);
-        drawDefaultWhiteboard(stageCtx, stageCanvas.width, stageCanvas.height);
-      }
-    })();
-  </script>
-</body>
-</html>
+          showToast("Stopped: cancelled=" + exportCancelled + ", chunks=" + (chunks ? chunks.length : 0));
+    }
+    
